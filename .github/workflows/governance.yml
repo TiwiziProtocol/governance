@@ -1,0 +1,42 @@
+name: Governance checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out (git only; the organisation allows no third-party actions)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" fetch -q --no-tags origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - name: Node.js 24 (pinned, checksum-verified)
+        run: bash .github/ci/tools.sh node
+      - name: Markdown internal links
+        run: node scripts/check-markdown-links.mjs
+      - run: npx -y prettier@3.8.1 --check .
+      - name: Every specification decision in the register is still PENDING
+        run: |
+          rows=$(grep -cE '^\| DP-([1-9]|10) ' pending/FOUNDER_DECISION_REGISTER.md)
+          pending=$(grep -E '^\| DP-([1-9]|10) ' pending/FOUNDER_DECISION_REGISTER.md | head -10 | grep -c '\*\*PENDING\*\*')
+          echo "decision rows: $rows, pending in the decision table: $pending"
+          test "$pending" -eq 10
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out (git only; the organisation allows no third-party actions)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" fetch -q --no-tags origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - name: gitleaks 8.24.3 (pinned, checksum-verified)
+        run: bash .github/ci/tools.sh gitleaks
+      - name: Secret scan of the full history
+        run: gitleaks git --redact --exit-code 1
